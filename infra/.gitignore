@@ -1,0 +1,12 @@
+# Terraform state
+.terraform/
+.terraform.lock.hcl
+terraform.tfstate
+terraform.tfstate.backup
+lambda.zip
+
+# Sensitive values — never commit this
+terraform.tfvars
+
+# Python packages
+../backend/package/

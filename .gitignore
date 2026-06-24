@@ -1,0 +1,15 @@
+# Terraform
+infra/.terraform/
+infra/.terraform.lock.hcl
+infra/terraform.tfstate
+infra/terraform.tfstate.backup
+infra/lambda.zip
+infra/terraform.tfvars
+
+# Frontend config
+frontend/config.js
+
+# Python
+backend/package/
+__pycache__/
+*.pyc

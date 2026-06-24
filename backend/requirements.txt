@@ -1,0 +1,6 @@
+fastapi
+mangum
+boto3
+python-jose[cryptography]
+httpx
+uvicorn

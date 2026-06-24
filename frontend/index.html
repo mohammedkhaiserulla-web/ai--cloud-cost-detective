@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Cloud Cost Detective</title>
+  <script src="https://cdn.jsdelivr.net/npm/amazon-cognito-identity-js/dist/amazon-cognito-identity.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+           background: #f8f8f6; color: #222; }
+    .hidden { display: none !important; }
+
+    /* Login */
+    #login-screen { min-height: 100vh; display: flex;
+      align-items: center; justify-content: center; }
+    .login-card { background: #fff; border: 0.5px solid #e0ddd6;
+      border-radius: 12px; padding: 2rem; width: 360px; }
+    .login-card h1 { font-size: 20px; font-weight: 500; margin-bottom: 4px; }
+    .login-card p { font-size: 13px; color: #888; margin-bottom: 24px; }
+    input { width: 100%; padding: 9px 12px; border: 0.5px solid #ddd;
+      border-radius: 8px; font-size: 14px; margin-bottom: 10px; outline: none; }
+    input:focus { border-color: #378ADD; }
+    button { padding: 9px 18px; background: #222; color: #fff;
+      border: none; border-radius: 8px; font-size: 14px;
+      cursor: pointer; transition: opacity 0.15s; }
+    button:hover { opacity: 0.8; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-full { width: 100%; }
+    .error { color: #E24B4A; font-size: 13px; margin-bottom: 12px; }
+
+    /* App */
+    #app-screen { max-width: 920px; margin: 0 auto; padding: 2rem 1rem; }
+    .topbar { display: flex; justify-content: space-between;
+      align-items: center; margin-bottom: 24px; }
+    .topbar h1 { font-size: 22px; font-weight: 500; }
+    .topbar p { font-size: 13px; color: #888; margin-top: 4px; }
+
+    /* Cards */
+    .stats-grid { display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px; margin-bottom: 16px; }
+    .stat-card { background: #f0ede6; border-radius: 8px;
+      padding: 1rem; text-align: center; }
+    .stat-card .val { font-size: 24px; font-weight: 500; }
+    .stat-card .lbl { font-size: 12px; color: #888; margin-top: 3px; }
+
+    /* Panels */
+    .panel { background: #fff; border: 0.5px solid #e0ddd6;
+      border-radius: 12px; padding: 1.25rem; margin-bottom: 16px; }
+    .panel h2 { font-size: 16px; font-weight: 500; margin-bottom: 14px; }
+    .panel-header { display: flex; justify-content: space-between;
+      align-items: center; margin-bottom: 14px; }
+    .panel-header h2 { margin-bottom: 0; }
+
+    /* Anomaly rows */
+    .anomaly-row { display: flex; justify-content: space-between;
+      padding: 8px 0; border-bottom: 0.5px solid #f0ede6;
+      font-size: 13px; }
+    .anomaly-row:last-child { border-bottom: none; }
+    .spike { color: #E24B4A; font-weight: 500; }
+
+    /* AI result */
+    .exec-summary { background: #f0f7ff; border: 0.5px solid #b5d4f4;
+      border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 16px;
+      font-size: 13px; color: #0C447C; }
+    .findings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .findings-grid h3 { font-size: 12px; font-weight: 500; color: #888;
+      margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .finding-item { font-size: 13px; color: #444; padding: 6px 0;
+      border-bottom: 0.5px solid #f0ede6; }
+
+    .status { font-size: 14px; color: #888; margin-bottom: 12px; }
+    .placeholder { font-size: 13px; color: #aaa; }
+  </style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login-screen">
+  <div class="login-card">
+    <h1>Cloud Cost Detective</h1>
+    <p>Sign in to investigate your AWS spend</p>
+
+    <div id="login-form">
+      <input id="email" type="email" placeholder="Email" />
+      <input id="password" type="password" placeholder="Password" />
+      <div id="login-error" class="error hidden"></div>
+      <button class="btn-full" onclick="doLogin()">Sign in</button>
+    </div>
+
+    <div id="newpass-form" class="hidden">
+      <p style="font-size:13px;color:#888;margin-bottom:12px;">
+        Set a new password to continue.
+      </p>
+      <input id="new-password" type="password" placeholder="New password (min 8 chars)" />
+      <div id="newpass-error" class="error hidden"></div>
+      <button class="btn-full" onclick="doNewPassword()">Set password</button>
+    </div>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app-screen" class="hidden">
+  <div class="topbar">
+    <div>
+      <h1>Cloud Cost Detective</h1>
+      <p>AWS spend analysis — last 30 days</p>
+    </div>
+    <button onclick="doLogout()">Sign out</button>
+  </div>
+
+  <div id="status" class="status hidden"></div>
+
+  <div class="stats-grid">
+    <div class="stat-card"><div class="val" id="stat-total">—</div><div class="lbl">Total spend</div></div>
+    <div class="stat-card"><div class="val" id="stat-top">—</div><div class="lbl">Top service</div></div>
+    <div class="stat-card"><div class="val" id="stat-count">—</div><div class="lbl">Services tracked</div></div>
+    <div class="stat-card"><div class="val" id="stat-anomalies">—</div><div class="lbl">Anomalies found</div></div>
+  </div>
+
+  <div class="panel">
+    <h2>Spend by service</h2>
+    <canvas id="cost-chart" height="300"></canvas>
+  </div>
+
+  <div class="panel" id="anomalies-panel">
+    <h2>Anomalies detected</h2>
+    <div id="anomalies-list"><p class="placeholder">No anomalies detected.</p></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header">
+      <h2>AI investigation</h2>
+      <button id="analyze-btn" onclick="doAnalyze()">Run analysis</button>
+    </div>
+    <div id="analysis-result">
+      <p class="placeholder">Click "Run analysis" to let Amazon Nova Micro investigate your AWS spend.</p>
+    </div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script>
+ 
+  // ── COGNITO SETUP ──
+  const poolData = {
+    UserPoolId: COGNITO_USER_POOL_ID,
+    ClientId:   COGNITO_CLIENT_ID
+  };
+  const userPool = new AmazonCognitoIdentity.CognitoUserPool(poolData);
+  let cognitoUserRef = null;
+  let authToken = null;
+
+  function doLogin() {
+    const email    = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    const errEl    = document.getElementById("login-error");
+    errEl.classList.add("hidden");
+
+    const user = new AmazonCognitoIdentity.CognitoUser({ Username: email, Pool: userPool });
+    const auth = new AmazonCognitoIdentity.AuthenticationDetails({ Username: email, Password: password });
+
+    user.authenticateUser(auth, {
+      onSuccess(result) {
+        authToken = result.getIdToken().getJwtToken();
+        showApp();
+      },
+      onFailure(err) {
+        errEl.textContent = err.message || "Login failed";
+        errEl.classList.remove("hidden");
+      },
+      newPasswordRequired(_attrs) {
+        cognitoUserRef = user;
+        document.getElementById("login-form").classList.add("hidden");
+        document.getElementById("newpass-form").classList.remove("hidden");
+      }
+    });
+  }
+
+  function doNewPassword() {
+    const newPass = document.getElementById("new-password").value;
+    const errEl   = document.getElementById("newpass-error");
+    errEl.classList.add("hidden");
+
+    cognitoUserRef.completeNewPasswordChallenge(newPass, {}, {
+      onSuccess(result) {
+        authToken = result.getIdToken().getJwtToken();
+        showApp();
+      },
+      onFailure(err) {
+        errEl.textContent = err.message || "Failed to set password";
+        errEl.classList.remove("hidden");
+      }
+    });
+  }
+
+  function doLogout() {
+    const user = userPool.getCurrentUser();
+    if (user) user.signOut();
+    authToken = null;
+    document.getElementById("login-screen").classList.remove("hidden");
+    document.getElementById("app-screen").classList.add("hidden");
+  }
+
+  // ── API CALLS ──
+  async function apiFetch(path, method = "GET") {
+    const res = await fetch(API_BASE + path, {
+      method,
+      headers: { Authorization: "Bearer " + authToken }
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  }
+
+  function setStatus(msg) {
+    const el = document.getElementById("status");
+    if (msg) { el.textContent = msg; el.classList.remove("hidden"); }
+    else { el.classList.add("hidden"); }
+  }
+
+  let chartInstance = null;
+
+  async function showApp() {
+    document.getElementById("login-screen").classList.add("hidden");
+    document.getElementById("app-screen").classList.remove("hidden");
+    setStatus("Loading cost data...");
+
+    try {
+      const [summary, anomData] = await Promise.all([
+        apiFetch("/api/costs/summary"),
+        apiFetch("/api/costs/anomalies")
+      ]);
+
+      // Stat cards
+      document.getElementById("stat-total").textContent     = "$" + summary.total;
+      document.getElementById("stat-top").textContent       = (summary.services[0]?.service || "-").split(" ")[0];
+      document.getElementById("stat-count").textContent     = summary.services.length;
+      document.getElementById("stat-anomalies").textContent = anomData.anomalies?.length || 0;
+
+      // Chart
+      const colors = ["#378ADD","#1D9E75","#D85A30","#7F77DD","#BA7517",
+                      "#D4537E","#639922","#E24B4A","#888780","#5DCAA5"];
+      const labels = summary.services.map(s => s.service.length > 20
+        ? s.service.slice(0, 20) + "…" : s.service);
+      const data   = summary.services.map(s => s.cost);
+
+      if (chartInstance) chartInstance.destroy();
+      chartInstance = new Chart(document.getElementById("cost-chart"), {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [{
+            data,
+            backgroundColor: colors.slice(0, data.length),
+            borderRadius: 4
+          }]
+        },
+        options: {
+          indexAxis: "y",
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { callback: v => "$" + v } }
+          }
+        }
+      });
+
+      // Anomalies
+      const listEl = document.getElementById("anomalies-list");
+      if (anomData.anomalies?.length > 0) {
+        listEl.innerHTML = anomData.anomalies.map(a =>
+          `<div class="anomaly-row">
+            <span>${a.service}</span>
+            <span class="spike">+${a.change_pct}% vs prior week</span>
+          </div>`
+        ).join("");
+      } else {
+        listEl.innerHTML = "<p class='placeholder'>No anomalies detected.</p>";
+      }
+
+      setStatus("");
+    } catch (e) {
+      setStatus("Error loading data: " + e.message);
+    }
+  }
+
+  async function doAnalyze() {
+    const btn = document.getElementById("analyze-btn");
+    btn.disabled = true;
+    setStatus("Running AI analysis...");
+
+    try {
+      const result = document.getElementById("analysis-result");
+      const data   = await apiFetch("/api/analyze", "POST");
+
+      result.innerHTML = `
+        <div class="exec-summary">${data.executive_summary}</div>
+        <div class="findings-grid">
+          <div>
+            <h3>Findings</h3>
+            ${(data.findings || []).map(f =>
+              `<div class="finding-item">${f}</div>`).join("")}
+          </div>
+          <div>
+            <h3>Recommendations</h3>
+            ${(data.recommendations || []).map(r =>
+              `<div class="finding-item">${r}</div>`).join("")}
+          </div>
+        </div>`;
+      setStatus("");
+    } catch (e) {
+      setStatus("Analysis failed: " + e.message);
+    }
+
+    btn.disabled = false;
+  }
+
+  // Auto-login if session exists
+  window.onload = () => {
+    const user = userPool.getCurrentUser();
+    if (!user) return;
+    user.getSession((err, session) => {
+      if (err || !session.isValid()) return;
+      authToken = session.getIdToken().getJwtToken();
+      showApp();
+    });
+  };
+</script>
+</body>
+</html>
